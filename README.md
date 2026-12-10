@@ -1,33 +1,35 @@
-# AV DeepFake Detection and Localization (`avdeepfake-project`)
+# Audiovisual DeepFake Detection & Temporal Localization
 
-Audiovisual deepfake detection and temporal localization coursework project built on `AV-Deepfake1M` / `AV-Deepfake1M++` (BATFD and Xception pipelines), with submission report, evaluation metrics, and SLURM training scripts.
+End-to-end deepfake detection and segment-level temporal localization project built on **AV-Deepfake1M / AV-Deepfake1M++**, comparing frame-level visual classification (**Xception**) against multimodal audiovisual boundary detection (**BATFD**).
 
-## Status and provenance
+## Project Highlights
 
-- **Status:** Curated with full Desktop submission code, report (`AV DeepFake Detection-report.pdf`), and saved evaluation summaries (`projet_integrateur_IA/results/`). Full training and dataset evaluation require external `AV-Deepfake1M++` access (requested via `ControlNet/AV-Deepfake1M-PlusPlus` on Hugging Face) and a GPU environment.
-- **Provenance:** Curated from `C:\Users\ntang\Desktop\Corine NTANG Projet_integrateur 2A\ntang_corine_avdeepfake_code_submission` (intake `a22fe5846443`, with Desktop `.7z`/`.zip` submission archives hashed in `REPORTS/intake-a22fe5846443.json`). The earlier Downloads snapshot (`C:\Users\ntang\Downloads\projet_integrateur_IA`) is preserved separately in `STAGING/intake/51b3a0882744`.
-- **Upstream attribution:** `projet_integrateur_IA/AV-Deepfake1M-master/` is derived from [ControlNet/AV-Deepfake1M](https://github.com/ControlNet/AV-Deepfake1M) (retain upstream `LICENSE` and `CITATION.cff`).
+- **Balanced Subset Pipeline**: Stratified sampling (`stratified_sample.py`), direct metadata-filtered dataset construction (`build_subset_by_direct_download.py`), and BATFD sidecar generation (`create_batfd_sidecars.py`).
+- **Models & Training**:
+  - **Xception** (`train_xception.py`): Frame-level CNN baseline trained via PyTorch Lightning + `timm`.
+  - **BATFD** (`AV-Deepfake1M-master/examples/batfd/`): Multimodal 3D-CNN video + spectrogram audio encoder with boundary matching and contrastive alignment.
+- **Evaluation & Analysis**: Reproducible metric pipelines (`evaluate_xception_metrics.py`, `evaluate_batfd_metrics.py`, `evaluate_batfd_as_paper.py`) generating ROC/PR curves, confusion matrices, and proposal AP/AR summaries in `projet_integrateur_IA/results/`.
+- **Technical Report**: Full methodology, experimental setup, and results documented in [AV DeepFake Detection-report.pdf](AV%20DeepFake%20Detection-report.pdf).
 
-## Repository contents
+## Repository Layout
 
-- `AV DeepFake Detection-report.pdf` — Final 2A project report.
-- `projet_integrateur_IA/README_SUBMISSION.md` — Original submission runbook (`build_subset_by_direct_download.py`, `create_batfd_sidecars.py`, `evaluate_batfd_as_paper.py`).
-- `projet_integrateur_IA/train_xception.py`, `evaluate_xception_metrics.py`, `evaluate_batfd_metrics.py`, `evaluate_batfd_as_paper.py`, `stratified_sample.py`, `build_subset_by_direct_download.py`, `build_train_val_from_upload.py` — Project dataset, training, and evaluation scripts.
-- `projet_integrateur_IA/AV-Deepfake1M-master/` — Upstream `avdeepfake1m` package, BATFD / Xception examples, and Rust evaluation sources.
-- `projet_integrateur_IA/results/` — Saved Xception and BATFD evaluation plots and JSON summaries (`batfd_subset5000_epoch39_paper/metrics_summary.json` reports `official_score: 0.1337`, `clip_level_diagnostics.roc_auc: 0.7380`; large `predictions.csv` excluded from Git via `.gitignore`).
-- `tests/test_avdeepfake_smoke.py` — CPU-only syntax check across all `.py` files plus `avdeepfake1m.utils` and saved metric-summary integrity checks.
+- `AV DeepFake Detection-report.pdf` — Final engineering project report.
+- `projet_integrateur_IA/` — Subset builders, SLURM scripts (`.sbatch`), training/evaluation pipelines, guided walkthrough (`mynotebook.ipynb`), and saved result summaries (`results/`).
+- `projet_integrateur_IA/AV-Deepfake1M-master/` — Upstream `avdeepfake1m` package and BATFD/Xception model implementations (derived from [ControlNet/AV-Deepfake1M](https://github.com/ControlNet/AV-Deepfake1M)).
+- `tests/` & `run_cpu_checks.py` — CPU-only verification suite covering Python AST syntax integrity, stratified sampling CLI (`plan`), and saved evaluation summary consistency.
 
-## CPU Verification (Windows PowerShell)
+## CPU Verification
 
 ```powershell
 python -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-.\.venv\Scripts\python.exe -m unittest tests\test_avdeepfake_smoke.py -v
+.\.venv\Scripts\python.exe -I -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -B run_cpu_checks.py --output outputs/cpu-check
 ```
 
-## Curated repairs & known limitations
+- `4/4` tests pass (`tests/test_avdeepfake_smoke.py` + `tests/test_cli_plan.py`): validates all Python modules, exercises `stratified_sample.py plan` on synthetic metadata with `-X utf8`, and checks consistency of saved `results/xception_subset5000_maxscore/metrics_summary.json` and `results/batfd_subset5000_epoch39_paper/metrics_summary.json` (`official_score: 0.1337`, `clip_level_diagnostics.roc_auc: 0.7380`).
 
-- Repaired mixed tab/space indentation (`TabError` at line 109) in the root `projet_integrateur_IA/AV-Deepfake1M-master/loader.py` scratch copy (the packaged module lives at `AV-Deepfake1M-master/python/avdeepfake1m/loader.py`).
-- Excluded `AV-Deepfake1M-master/target/` (160 MiB Rust build artifacts), `*_Zone.Identifier` NTFS metadata files, Linux `.venv/`, and 22.5 MiB `predictions.csv` from Git tracking.
-- Full model training (`train_xception.py`, `train_batfd.sbatch`) and Rust `_evaluation` extension builds (`maturin`) were not executed in this local CPU environment; no dataset downloads or GPU runs were performed.
-- No overarching project license is assigned beyond the upstream `AV-Deepfake1M-master/LICENSE`. Keep repository **PRIVATE**.
+## Requirements & Scope Notes
+
+- These CPU checks verify source syntax, CLI planning, and saved evaluation summaries; they do not run full dataset training, model inference, or Rust `_evaluation` extension builds (`maturin`).
+- Full training and evaluation require access to `ControlNet/AV-Deepfake1M-PlusPlus` (gated dataset on Hugging Face) and GPU compute (`numpy<2`, `pandas~=2.0` per `AV-Deepfake1M-master/pyproject.toml`). Raw video media, checkpoints, and large `predictions.csv` files are excluded from Git.
+- Upstream `AV-Deepfake1M-master/` components remain attributed under `projet_integrateur_IA/AV-Deepfake1M-master/LICENSE` and `CITATION.cff`.

@@ -13,5 +13,11 @@ lightning_logs/
 lightning_logs_backup/
 ckpt/
 my_dataset_folder/
-# Large generated prediction CSV (>22 MB; retained in STAGING/intake/)
+# Exclude large generated predictions (>22 MB)
 **/predictions.csv
+
+# CPU validation reports and local credentials
+outputs/
+.env
+.env.*
+!.env.example
