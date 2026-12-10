@@ -1,0 +1,173 @@
+"""
+Standalone BAFTD+ training script for AV-Deepfake1M++.
+Designed to run on a SLURM GPU node — all parameters via argparse.
+
+Usage:
+    python train_baftd.py --data_root /path/to/my_dataset_folder
+"""
+
+import argparse
+import os
+import sys
+
+# ── Resolve repo root so imports work regardless of working directory ─────────
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(SCRIPT_DIR, "AV-Deepfake1M-master", "examples", "baftd"))
+
+from typing import List
+
+import torch
+from torch.utils.data import DataLoader
+from lightning.pytorch import Trainer, seed_everything
+from lightning.pytorch.callbacks import ModelCheckpoint
+
+from avdeepfake1m.loader import AVDeepfake1mPlusPlusImages, Metadata
+from avdeepfake1m.utils import read_json
+from baftd import Baftd 
+from utils import LrLogger, EarlyStoppingLR
+
+
+# ── CLI ───────────────────────────────────────────────────────────────────────
+def parse_args() -> argparse.Namespace:
+    p = argparse.ArgumentParser(description="Train Baftd on AV-Deepfake1M++")
+    p.add_argument("--data_root",   default="./my_dataset_folder",
+                   help="Root folder containing train/ val/ subdirs")
+    p.add_argument("--ckpt_dir",    default="./ckpt/baftd",
+                   help="Directory where checkpoints are saved")
+    p.add_argument("--n_train",     type=int, default=500,
+                   help="Max number of training videos to use")
+    p.add_argument("--n_val",       type=int, default=100,
+                   help="Max number of validation videos to use")
+    p.add_argument("--batch_size",  type=int, default=16)
+    p.add_argument("--max_epochs",  type=int, default=10)
+    p.add_argument("--num_workers", type=int, default=4,
+                   help="DataLoader worker processes (set to 0 on SLURM if issues)")
+    p.add_argument("--lr",          type=float, default=None,
+                   help="Learning rate (default: 1e-4 * batch_size / 4)")
+    p.add_argument("--seed",        type=int, default=42)
+    p.add_argument("--devices",     type=int, default=1,
+                   help="Number of GPUs to use")
+    p.add_argument("--resume",      default=None,
+                   help="Path to a .ckpt file to resume training from")
+    return p.parse_args()
+
+
+# ── Disk scan ─────────────────────────────────────────────────────────────────
+def scan_mp4_files(data_root: str, subset: str) -> List[str]:
+    """Walk data_root/subset/ and return relative paths of all .mp4 files."""
+    root = os.path.join(data_root, subset)
+    files = []
+    if not os.path.exists(root):
+        print(f"  [warn] {root} does not exist — skipping.")
+        return files
+    for source in sorted(os.listdir(root)):
+        source_path = os.path.join(root, source)
+        if not os.path.isdir(source_path):
+            continue
+        for speaker in sorted(os.listdir(source_path)):
+            sp = os.path.join(source_path, speaker)
+            if not os.path.isdir(sp):
+                continue
+            for clip in sorted(os.listdir(sp)):
+                cp = os.path.join(sp, clip)
+                if not os.path.isdir(cp):
+                    continue
+                for fname in sorted(os.listdir(cp)):
+                    if fname.endswith(".mp4"):
+                        files.append(f"{source}/{speaker}/{clip}/{fname}")
+    return files
+
+
+# ── Metadata builder ──────────────────────────────────────────────────────────
+def build_metadata(data_root: str, subset: str, file_list: List[str],
+                   max_n: int) -> List[Metadata]:
+    """Read per-video sidecar .json files to build Metadata objects."""
+    result = []
+    for f in file_list:
+        if len(result) >= max_n:
+            break
+        json_path = os.path.join(data_root, subset, f.replace(".mp4", ".json"))
+        if not os.path.exists(json_path):
+            continue
+        try:
+            result.append(Metadata(**read_json(json_path), fps=25))
+        except Exception as e:
+            print(f"  [warn] skipping {json_path}: {e}")
+    return result
+
+
+# ── Main ──────────────────────────────────────────────────────────────────────
+def main() -> None:
+    args = parse_args()
+    seed_everything(args.seed, workers=True)
+
+    print(f"Data root   : {args.data_root}")
+    print(f"Checkpoint  : {args.ckpt_dir}")
+    print(f"CUDA avail  : {torch.cuda.is_available()}")
+    if torch.cuda.is_available():
+        for i in range(torch.cuda.device_count()):
+            print(f"  GPU {i}     : {torch.cuda.get_device_name(i)}")
+
+    # ── Scan available files ──────────────────────────────────────────────────
+    train_files = scan_mp4_files(args.data_root, "train")
+    val_files   = scan_mp4_files(args.data_root, "val")
+    print(f"\nFound — train: {len(train_files)},  val: {len(val_files)}")
+
+    # ── Build Metadata (small per-video JSON reads, not the big metadata JSON) ─
+    train_meta = build_metadata(args.data_root, "train", train_files, args.n_train)
+    val_meta   = build_metadata(args.data_root, "val",   val_files,   args.n_val)
+    print(f"Loaded — train: {len(train_meta)},  val: {len(val_meta)}")
+
+    if not train_meta:
+        raise RuntimeError("No training metadata found. Check --data_root.")
+
+    # ── Datasets ──────────────────────────────────────────────────────────────
+    train_ds = AVDeepfake1mPlusPlusImages(
+        subset="train", data_root=args.data_root,
+        metadata=train_meta, use_video_label=True,
+    )
+    val_ds = AVDeepfake1mPlusPlusImages(
+        subset="val", data_root=args.data_root,
+        metadata=val_meta, use_video_label=True,
+    ) if val_meta else None
+
+    # ── Model ─────────────────────────────────────────────────────────────────
+    lr = args.lr if args.lr is not None else 1e-4 * args.batch_size / 4
+    model = Baftd(lr)
+
+    # ── Callbacks ─────────────────────────────────────────────────────────────
+    callbacks = [
+        ModelCheckpoint(
+            dirpath   = args.ckpt_dir,
+            save_last = True,
+            filename  = "xception-{epoch:02d}-{val_loss:.3f}",
+            monitor   = "val_loss" if val_ds else None,
+            mode      = "min",
+        ),
+        LrLogger(),
+        EarlyStoppingLR(lr_threshold=1e-7),
+    ]
+
+    # ── Trainer ───────────────────────────────────────────────────────────────
+    trainer = Trainer(
+        max_epochs        = args.max_epochs,
+        accelerator       = "auto",
+        devices           = args.devices,
+        strategy          = "ddp" if args.devices > 1 else "auto",
+        log_every_n_steps = 10,
+        callbacks         = callbacks,
+    )
+
+    # ── DataLoaders ───────────────────────────────────────────────────────────
+    train_loader = DataLoader(train_ds, batch_size=args.batch_size,
+                              num_workers=args.num_workers, pin_memory=True)
+    val_loader   = DataLoader(val_ds,   batch_size=args.batch_size,
+                              num_workers=args.num_workers) if val_ds else None
+
+    trainer.fit(model, train_loader, val_loader, ckpt_path=args.resume)
+
+    print(f"\nTraining complete. Checkpoints: {args.ckpt_dir}/")
+
+
+if __name__ == "__main__":
+    main()

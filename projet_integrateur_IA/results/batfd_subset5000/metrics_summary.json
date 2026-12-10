@@ -1,0 +1,20 @@
+{
+  "n_samples": 1000,
+  "threshold": 0.5,
+  "roc_auc": 0.5183055799710226,
+  "average_precision": 0.531182322811742,
+  "accuracy": 0.529,
+  "precision": 0.529,
+  "recall": 1.0,
+  "f1": 0.6919555264879006,
+  "confusion_matrix": [
+    [
+      0,
+      471
+    ],
+    [
+      0,
+      529
+    ]
+  ]
+}

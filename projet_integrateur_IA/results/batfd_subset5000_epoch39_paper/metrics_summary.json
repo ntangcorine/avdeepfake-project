@@ -1,0 +1,49 @@
+{
+  "model_name": "batfd_subset5000",
+  "model_type": "batfd",
+  "dataset": "avdeepfake1m++",
+  "subset": "val",
+  "checkpoint": "ckpt/batfd_subset5000/batfd_subset5000-epoch=39-val_loss=0.109.ckpt",
+  "metadata_path": "my_dataset_folder/val_metadata.json",
+  "proposals_path": "results/batfd_subset5000_epoch39_paper/batfd_subset5000_val_proposals.json",
+  "official_batfd_metrics": {
+    "ap": {
+      "0.5": 0.12317623943090439,
+      "0.75": 0.006168575957417488,
+      "0.8999999761581421": 0.00025868098600767553,
+      "0.949999988079071": 1.7397846022504382e-05
+    },
+    "ar": {
+      "50": 0.3333333134651184,
+      "30": 0.29047614336013794,
+      "20": 0.24295437335968018,
+      "10": 0.17667637765407562,
+      "5": 0.1319727897644043
+    },
+    "ap_mean": 0.032405223555088014,
+    "ar_mean": 0.23508259952068328,
+    "official_score": 0.13374391153788565
+  },
+  "clip_level_diagnostics": {
+    "threshold": 0.5,
+    "n_samples": 1000,
+    "accuracy": 0.25,
+    "precision": 0.0,
+    "recall": 0.0,
+    "f1": 0.0,
+    "roc_auc": 0.738024,
+    "average_precision": 0.9088473357239767,
+    "confusion_matrix": [
+      [
+        250,
+        0
+      ],
+      [
+        750,
+        0
+      ]
+    ],
+    "score_definition": "max proposal score per clip",
+    "warning": "Diagnostic only. Official BATFD evaluation is proposal AP/AR, not clip classification."
+  }
+}
